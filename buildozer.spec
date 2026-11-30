@@ -11,7 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas
 version = 0.1
 
 
-requirements = python3==3.12.9,hostpython3==3.12.9,kivy==2.3.1,requests,telethon==1.46.0,pyaes,rsa
+requirements = python3,kivy==2.3.1,requests,urllib3,chardet,idna,certifi,telethon
 p4a.branch = master
 
 orientation = portrait
