@@ -11,8 +11,9 @@ source.include_exts = py,png,jpg,kv,atlas
 version = 0.1
 
 
-requirements = python3,kivy==2.3.1,requests,urllib3,chardet,idna,certifi,telethon
-p4a.branch = master
+requirements = python3==3.12.9,kivy==2.3.1,requests,urllib3,chardet,idna,certifi,telethon,pyaes
+
+p4a.branch = develop
 
 orientation = portrait
 fullscreen = 0
