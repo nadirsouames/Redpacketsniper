@@ -443,15 +443,3 @@ class RedPacketSniper(App):
 
 if __name__ == "__main__":
     RedPacketSniper().run()
-    )
-
-    def on_stop(self):
-        if self.client:
-            asyncio.run_coroutine_threadsafe(
-                self.client.disconnect(),
-                self.loop
-            )
-
-
-if __name__ == "__main__":
-    RedPacketSniper().run()
