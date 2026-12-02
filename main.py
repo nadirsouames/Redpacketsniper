@@ -3,7 +3,6 @@ import os
 import re
 import asyncio
 import threading
-import traceback
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -74,21 +73,10 @@ class RedPacketSniper(App):
         )
         root.add_widget(self.status)
 
-        self.api_id = self.add_input(
-            root, "Telegram API ID"
-        )
-
-        self.api_hash = self.add_input(
-            root, "Telegram API HASH"
-        )
-
-        self.phone_input = self.add_input(
-            root, "Phone number (+213...)"
-        )
-
-        self.code_input = self.add_input(
-            root, "Telegram login code"
-        )
+        self.api_id = self.add_input(root, "Telegram API ID")
+        self.api_hash = self.add_input(root, "Telegram API HASH")
+        self.phone_input = self.add_input(root, "Phone number (+213...)")
+        self.code_input = self.add_input(root, "Telegram login code")
 
         self.password_input = self.add_input(
             root, "Telegram 2FA password"
@@ -98,6 +86,11 @@ class RedPacketSniper(App):
         self.add_button(
             root, "SEND LOGIN CODE",
             self.send_login_code
+        )
+
+        self.add_button(
+            root, "RESEND LOGIN CODE",
+            self.resend_login_code
         )
 
         self.add_button(
@@ -141,10 +134,12 @@ class RedPacketSniper(App):
             size_hint_y=None,
             height=dp(240)
         )
+
         self.logs.bind(
             size=lambda obj, value:
             setattr(obj, "text_size", value)
         )
+
         root.add_widget(self.logs)
 
         scroll.add_widget(root)
@@ -184,8 +179,10 @@ class RedPacketSniper(App):
             )
         else:
             coroutine.close()
-            self.add_log(
-                "ERROR: Async loop is not running."
+            Clock.schedule_once(
+                lambda dt: self.add_log(
+                    "ERROR: Async loop is not running."
+                )
             )
 
     def set_status(self, message, color):
@@ -210,6 +207,44 @@ class RedPacketSniper(App):
             self.set_status(
                 "STATUS: ERROR",
                 (1, 0.2, 0.2, 1)
+            )
+        )
+
+    def show_code_response(self, result, label):
+        self.phone_code_hash = result.phone_code_hash
+
+        code_type = type(result.type).__name__
+
+        next_type_obj = getattr(
+            result, "next_type", None
+        )
+
+        next_type = (
+            type(next_type_obj).__name__
+            if next_type_obj else "None"
+        )
+
+        timeout = getattr(result, "timeout", None)
+        length = getattr(result.type, "length", None)
+
+        info = (
+            f"{label}\n"
+            f"Code type: {code_type}\n"
+            f"Next type: {next_type}\n"
+            f"Timeout: {timeout}\n"
+            f"Code length: {length}"
+        )
+
+        Clock.schedule_once(
+            lambda dt, msg=info:
+            self.add_log(msg)
+        )
+
+        Clock.schedule_once(
+            lambda dt:
+            self.set_status(
+                "STATUS: CODE REQUESTED",
+                (1, 0.8, 0.2, 1)
             )
         )
 
@@ -275,46 +310,48 @@ class RedPacketSniper(App):
                 self.phone
             )
 
-            self.phone_code_hash = result.phone_code_hash
-
-            code_type = type(result.type).__name__
-
-            next_type_obj = getattr(
-                result, "next_type", None
+            self.show_code_response(
+                result,
+                "Telegram login code requested."
             )
 
-            next_type = (
-                type(next_type_obj).__name__
-                if next_type_obj else "None"
-            )
+        except Exception as e:
+            self.report_error(e)
 
-            timeout = getattr(
-                result, "timeout", None
-            )
+    def resend_login_code(self, instance):
+        self.submit(self.resend_code_async())
 
-            length = getattr(
-                result.type, "length", None
-            )
+    async def resend_code_async(self):
+        try:
+            from telethon import functions
 
-            info = (
-                "Telegram response received.\n"
-                f"Code type: {code_type}\n"
-                f"Next type: {next_type}\n"
-                f"Timeout: {timeout}\n"
-                f"Code length: {length}"
-            )
+            if not self.client:
+                raise ValueError(
+                    "Send login code first."
+                )
 
-            Clock.schedule_once(
-                lambda dt, msg=info:
-                self.add_log(msg)
-            )
+            if not self.phone_code_hash:
+                raise ValueError(
+                    "No previous login code request."
+                )
 
             Clock.schedule_once(
                 lambda dt:
-                self.set_status(
-                    "STATUS: CODE REQUESTED",
-                    (1, 0.8, 0.2, 1)
+                self.add_log(
+                    "Requesting another Telegram login code..."
                 )
+            )
+
+            result = await self.client(
+                functions.auth.ResendCodeRequest(
+                    phone=self.phone,
+                    phone_code_hash=self.phone_code_hash
+                )
+            )
+
+            self.show_code_response(
+                result,
+                "Telegram resend response received."
             )
 
         except Exception as e:
@@ -334,7 +371,7 @@ class RedPacketSniper(App):
 
             if not self.phone_code_hash:
                 raise ValueError(
-                    "No valid login code request. Send code again."
+                    "No valid login code request."
                 )
 
             code = self.code_input.text.strip()
@@ -389,6 +426,115 @@ class RedPacketSniper(App):
             from telethon import events
 
             if not self.client:
+                raise ValueError(
+                    "Login to Telegram first."
+                )
+
+            if not await self.client.is_user_authorized():
+                raise ValueError(
+                    "Telegram is not authorized."
+                )
+
+            if self.running:
+                return
+
+            async def handle_message(event):
+                message = (
+                    event.raw_text or ""
+                ).strip()
+
+                if CODE_PATTERN.fullmatch(message):
+                    Clock.schedule_once(
+                        lambda dt, code=message:
+                        self.found_code(code)
+                    )
+
+            self.handler = handle_message
+
+            self.client.add_event_handler(
+                self.handler,
+                events.NewMessage(chats=CHANNEL)
+            )
+
+            self.running = True
+
+            Clock.schedule_once(
+                lambda dt:
+                self.set_status(
+                    "STATUS: RUNNING",
+                    (0.2, 1, 0.3, 1)
+                )
+            )
+
+            Clock.schedule_once(
+                lambda dt:
+                self.add_log(
+                    "Channel monitoring started."
+                )
+            )
+
+        except Exception as e:
+            self.report_error(e)
+
+    def found_code(self, code):
+        try:
+            Clipboard.copy(code)
+
+            self.code_label.text = (
+                "DETECTED CODE: " + code
+            )
+
+            self.add_log(
+                "CODE DETECTED AND COPIED: " + code
+            )
+
+        except Exception as e:
+            self.add_log(
+                "Clipboard error: " + str(e)
+            )
+
+    def stop_sniper(self, instance):
+        if self.client:
+            self.submit(self.stop_async())
+
+    async def stop_async(self):
+        if self.handler and self.client:
+            self.client.remove_event_handler(
+                self.handler
+            )
+            self.handler = None
+
+        self.running = False
+
+        Clock.schedule_once(
+            lambda dt:
+            self.set_status(
+                "STATUS: STOPPED",
+                (1, 0.3, 0.3, 1)
+            )
+        )
+
+        Clock.schedule_once(
+            lambda dt:
+            self.add_log("Monitoring stopped.")
+        )
+
+    def on_stop(self):
+        if self.client and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(
+                self.client.disconnect(),
+                self.loop
+            )
+
+        if self.loop.is_running():
+            self.loop.call_soon_threadsafe(
+                self.loop.stop
+            )
+
+
+if __name__ == "__main__":
+    RedPacketSniper().run()
+client:
                 raise ValueError(
                     "Login to Telegram first."
                 )
