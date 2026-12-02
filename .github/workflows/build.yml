@@ -60,6 +60,11 @@ jobs:
         run: |
           rm -rf .buildozer
           rm -rf bin
+          
+      - name: Install Telegram Python modules
+        run: |
+          python -m pip install --target . pyaes==1.6.1 rsa
+          python -c "import pyaes, rsa; print('Telegram modules OK')"
 
       - name: Build APK
         run: |
